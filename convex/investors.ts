@@ -75,19 +75,22 @@ export const cusipLookup = query({
       string,
       { ticker?: string; name?: string; resolver?: number; resolvedAt?: number }
     > = {};
-    for (const cusip of cusips) {
-      const cached = await ctx.db
-        .query("cusipCache")
-        .withIndex("by_cusip", (q) => q.eq("cusip", cusip))
-        .first();
-      if (cached) {
-        result[cusip] = {
-          ticker: cached.ticker ?? undefined,
-          name: cached.name ?? undefined,
-          resolver: cached.resolver,
-          resolvedAt: cached.resolvedAt,
-        };
-      }
+    const rows = await Promise.all(
+      cusips.map((cusip) =>
+        ctx.db
+          .query("cusipCache")
+          .withIndex("by_cusip", (q) => q.eq("cusip", cusip))
+          .first(),
+      ),
+    );
+    for (const cached of rows) {
+      if (!cached) continue;
+      result[cached.cusip] = {
+        ticker: cached.ticker,
+        name: cached.name,
+        resolver: cached.resolver,
+        resolvedAt: cached.resolvedAt,
+      };
     }
     return result;
   },
@@ -133,6 +136,28 @@ export const cusipSave = internalMutation({
 
 // ── Save filing ─────────────────────────────────────────────────────────────
 
+/**
+ * Deletes one batch of a filing's stored positions; call until it returns true, then
+ * saveFiling. A big fund has 4000+ rows, too many to read and delete in one mutation. The
+ * source key goes first, so if anything fails before saveFiling the job redoes the investor.
+ */
+export const clearFilingBatch = internalMutation({
+  args: { cik: v.string(), period: v.string() },
+  handler: async (ctx, { cik, period }) => {
+    const investor = await ctx.db
+      .query("superInvestors")
+      .withIndex("by_cik", (q) => q.eq("cik", cik))
+      .first();
+    if (investor?.sourceKey) await ctx.db.patch(investor._id, { sourceKey: undefined });
+    const rows = await ctx.db
+      .query("investorPositions")
+      .withIndex("by_cik_period", (q) => q.eq("cik", cik).eq("period", period))
+      .take(1000);
+    for (const r of rows) await ctx.db.delete(r._id);
+    return rows.length < 1000;
+  },
+});
+
 export const saveFiling = internalMutation({
   args: {
     cik: v.string(),
@@ -167,24 +192,14 @@ export const saveFiling = internalMutation({
     sourceKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // Delete old filing for this CIK+period
+    // The caller has already removed the old positions (clearFilingBatch).
     const old = await ctx.db
       .query("secFilings")
       .withIndex("by_cik_period", (q) =>
         q.eq("cik", args.cik).eq("period", args.period)
       )
       .collect();
-    for (const o of old) {
-      // Delete positions
-      const positions = await ctx.db
-        .query("investorPositions")
-        .withIndex("by_cik_period", (q) =>
-          q.eq("cik", args.cik).eq("period", args.period)
-        )
-        .collect();
-      for (const p of positions) await ctx.db.delete(p._id);
-      await ctx.db.delete(o._id);
-    }
+    for (const o of old) await ctx.db.delete(o._id);
 
     // Insert new filing
     await ctx.db.insert("secFilings", {

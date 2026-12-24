@@ -70,6 +70,8 @@ export const handleInvestor = httpAction(async (ctx, req) => {
 
       case "/filing": {
         const body = await parseBody(req);
+        const { cik, period } = body;
+        while (!(await ctx.runMutation(internal.investors.clearFilingBatch, { cik, period })));
         await ctx.runMutation(internal.investors.saveFiling, body);
         return jsonResponse(200, { ok: true, result: null });
       }
