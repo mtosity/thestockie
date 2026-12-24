@@ -19,6 +19,8 @@ import {
   moveColor,
   formatMoney,
   formatPct,
+  formatShare,
+  periodLabel,
 } from "~/components/features/super-investor-shared";
 
 function initials(name: string): string {
@@ -31,17 +33,13 @@ function initials(name: string): string {
     .toUpperCase();
 }
 
-function periodLabel(p: string | null): string {
-  if (!p) return "—";
-  const [y, q] = p.split("-");
-  return `${q} ${y}`;
-}
-
 export function InvestorDetail({ slug }: { slug: string }) {
   const { data, isLoading } = api.superInvestor.bySlug.useQuery(
     { slug },
     { enabled: !!slug },
   );
+
+  const held = data?.positions.filter((p) => p.changeType !== "sold") ?? [];
 
   return (
     <div className="min-h-screen bg-background pb-20 text-foreground">
@@ -85,8 +83,14 @@ export function InvestorDetail({ slug }: { slug: string }) {
                     <div className="text-xs text-muted-foreground">{data.filing.holdingsCount} holdings</div>
                     <div className="mt-1 text-xs text-muted-foreground">
                       {periodLabel(data.period)} · filed{" "}
-                      {new Date(data.filing.filingDate).toLocaleDateString()}
+                      {/* Stored as midnight UTC, so format it there or it shows a day early. */}
+                      {new Date(data.filing.filingDate).toLocaleDateString("en-US", { timeZone: "UTC" })}
                     </div>
+                    {data.filing.filedBy && (
+                      <div className="text-xs text-muted-foreground">
+                        reported in {data.filing.filedBy}&apos;s 13F
+                      </div>
+                    )}
                   </div>
                 )}
               </CardHeader>
@@ -95,6 +99,13 @@ export function InvestorDetail({ slug }: { slug: string }) {
             <Card className="border-border bg-foreground/5 text-foreground">
               <CardHeader className="pb-2">
                 <h2 className="text-sm font-semibold">Holdings &amp; moves</h2>
+                <p className="text-xs text-muted-foreground">
+                  {data.filing && held.length < data.filing.holdingsCount
+                    ? `Largest ${held.length.toLocaleString("en-US")} of ${data.filing.holdingsCount.toLocaleString("en-US")} holdings. `
+                    : ""}
+                  Puts and calls are listed at the value of the shares they cover, as the SEC
+                  requires. Share changes are adjusted for stock splits.
+                </p>
               </CardHeader>
               <CardContent>
                 <Table>
@@ -122,13 +133,15 @@ export function InvestorDetail({ slug }: { slug: string }) {
                         </TableCell>
                         <TableCell className="max-w-[220px] truncate text-muted-foreground">
                           {p.name}
-                          {p.isOption && <span className="ml-1 text-[11px] text-warning">OPT</span>}
+                          {p.kind !== "stock" && (
+                            <span className="ml-1 text-[11px] uppercase text-warning">{p.kind}</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           <MoveBadge type={p.changeType} />
                         </TableCell>
                         <TableCell className="text-right text-muted-foreground">
-                          {p.changeType === "sold" ? "—" : `${p.pctPortfolio.toFixed(1)}%`}
+                          {p.changeType === "sold" ? "—" : formatShare(p.pctPortfolio)}
                         </TableCell>
                         <TableCell className="text-right text-muted-foreground">
                           {p.changeType === "sold" ? "exited" : formatMoney(p.value)}

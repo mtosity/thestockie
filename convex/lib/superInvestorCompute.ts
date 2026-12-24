@@ -9,7 +9,8 @@ import type { Doc } from "../_generated/dataModel";
 
 type Position = Pick<
   Doc<"investorPositions">,
-  "cik" | "ticker" | "name" | "value" | "pctPortfolio" | "changeType" | "changePct"
+  | "cik" | "ticker" | "name" | "value" | "pctPortfolio" | "changeType" | "changePct"
+  | "isOption" | "kind"
 >;
 type Investor = Pick<
   Doc<"superInvestors">,
@@ -17,8 +18,29 @@ type Investor = Pick<
 >;
 type Filing = Pick<
   Doc<"secFilings">,
-  "period" | "filingDate" | "totalValue" | "positionCount"
+  "period" | "filingDate" | "totalValue" | "holdingsCount" | "moves"
 >;
+
+export const positionKindValidator = v.union(
+  v.literal("stock"),
+  v.literal("call"),
+  v.literal("put"),
+  v.literal("note"), // convertible or other debt
+  v.literal("warrant"),
+);
+export const moveCountsValidator = v.object({
+  new: v.number(),
+  added: v.number(),
+  reduced: v.number(),
+  sold: v.number(),
+  hold: v.number(),
+});
+
+/** Shares of the company itself. Puts, calls, convertibles and warrants say something else
+ *  about it (a put is a bet against), so they never count as buying or selling the stock. */
+export function isStock(p: Pick<Position, "kind" | "isOption">): boolean {
+  return p.kind ? p.kind === "stock" : !p.isOption;
+}
 
 // Largest `limit` the tRPC routers accept; snapshots keep enough rows for it.
 export const CONSENSUS_MAX_LIMIT = 50;
@@ -67,9 +89,35 @@ export const rosterEntryValidator = v.object({
 });
 export type RosterEntry = Infer<typeof rosterEntryValidator>;
 
-/** Most recent filing first (by filing date). */
-export function latestFiling<F extends Filing>(filings: F[]): F | null {
-  return [...filings].sort((a, b) => b.filingDate - a.filingDate)[0] ?? null;
+/** Newest quarter first; an amendment to an old quarter can be filed after a newer one. */
+export function byNewestPeriod<F extends Pick<Filing, "period" | "filingDate">>(filings: F[]): F[] {
+  return [...filings].sort(
+    (a, b) => b.period.localeCompare(a.period) || b.filingDate - a.filingDate,
+  );
+}
+
+export function latestFiling<F extends Pick<Filing, "period" | "filingDate">>(filings: F[]): F | null {
+  return byNewestPeriod(filings)[0] ?? null;
+}
+
+/**
+ * The quarter the cross-investor boards describe: the newest one at least half of the active
+ * investors have filed. Filings trickle in over six weeks, and a board built from the first
+ * one or two would be nearly empty.
+ */
+export function boardPeriod(
+  filings: Pick<Doc<"secFilings">, "cik" | "period">[],
+  activeCiks: string[],
+): string | null {
+  const active = new Set(activeCiks);
+  const filers = new Map<string, Set<string>>();
+  for (const f of filings) {
+    if (!active.has(f.cik)) continue;
+    if (!filers.has(f.period)) filers.set(f.period, new Set());
+    filers.get(f.period)!.add(f.cik);
+  }
+  const periods = [...filers.keys()].sort().reverse();
+  return periods.find((p) => filers.get(p)!.size * 2 >= active.size) ?? periods[0] ?? null;
 }
 
 /** cik -> investor identity. Returns null for ciks not in the roster (junk/test
@@ -97,9 +145,12 @@ export function rosterEntry(
   latest: Filing,
   positions: Pick<Position, "changeType">[],
 ): RosterEntry {
-  const moves = { new: 0, added: 0, reduced: 0, sold: 0 };
-  for (const p of positions)
-    if (p.changeType in moves) moves[p.changeType as keyof typeof moves]++;
+  // The filing's own counts cover all of it; the stored positions are capped.
+  const count = (t: string) => positions.filter((p) => p.changeType === t).length;
+  const { new: opened, added, reduced, sold } = latest.moves ?? {
+    new: count("new"), added: count("added"), reduced: count("reduced"), sold: count("sold"),
+  };
+  const moves = { new: opened, added, reduced, sold };
   return {
     _id: inv._id,
     name: inv.name,
@@ -110,7 +161,7 @@ export function rosterEntry(
     avatar: inv.avatar ?? null,
     period: latest.period,
     totalValue: latest.totalValue,
-    holdingsCount: latest.positionCount,
+    holdingsCount: latest.holdingsCount ?? positions.length - count("sold"),
     moves,
   };
 }
@@ -136,6 +187,7 @@ export function rankConsensus(positions: Position[], namer: Namer) {
   for (const p of positions) {
     const who = namer(p.cik);
     if (!who || !p.cik) continue; // skip junk/test positions with no known investor
+    if (!isStock(p)) continue;
     const key = p.ticker ?? p.name;
     if (!key) continue;
     let a = byTicker.get(key);
@@ -215,7 +267,7 @@ export function notableMoves(positions: Position[], namer: Namer, n: number) {
   };
   const top = (type: string, sortVal: (p: Position) => number) =>
     positions
-      .filter((p) => p.changeType === type && namer(p.cik) !== null)
+      .filter((p) => p.changeType === type && isStock(p) && namer(p.cik) !== null)
       .sort((a, b) => sortVal(b) - sortVal(a))
       .slice(0, n)
       .map(enrich);

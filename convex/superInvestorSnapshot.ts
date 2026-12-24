@@ -9,6 +9,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
   NOTABLE_MAX_LIMIT,
+  boardPeriod,
   consensusRowValidator,
   latestFiling,
   makeNamer,
@@ -38,7 +39,8 @@ const PAGE_SIZE = 1000;
 
 type PositionRow = Pick<
   Doc<"investorPositions">,
-  "cik" | "ticker" | "name" | "value" | "pctPortfolio" | "changeType" | "changePct"
+  | "cik" | "ticker" | "name" | "value" | "pctPortfolio" | "changeType" | "changePct"
+  | "isOption" | "kind"
 >;
 type PositionsPage = { page: PositionRow[]; isDone: boolean; continueCursor: string };
 
@@ -76,6 +78,8 @@ export const positionsPage = internalQuery({
         pctPortfolio: p.pctPortfolio,
         changeType: p.changeType,
         changePct: p.changePct,
+        isOption: p.isOption,
+        kind: p.kind,
       })),
     };
   },
@@ -111,7 +115,7 @@ export const rebuild = internalAction({
       internal.superInvestorSnapshot.inputs,
       {},
     );
-    const period = latestFiling(filings)?.period ?? null;
+    const period = boardPeriod(filings, active.map((i) => i.cik));
     if (!period) return { period: null, positionsRead: 0 };
 
     let positionsRead = 0;

@@ -3,6 +3,8 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import {
+  boardPeriod,
+  byNewestPeriod,
   latestFiling,
   makeNamer,
   notableMoves as computeNotableMoves,
@@ -26,7 +28,11 @@ import {
 
 async function latestPeriod(ctx: QueryCtx): Promise<string | null> {
   const filings = await ctx.db.query("secFilings").collect();
-  return latestFiling(filings)?.period ?? null;
+  const active = await ctx.db
+    .query("superInvestors")
+    .withIndex("by_active", (q) => q.eq("active", true))
+    .collect();
+  return boardPeriod(filings, active.map((i) => i.cik));
 }
 
 async function snapshotFor(ctx: QueryCtx, period: string) {
@@ -136,11 +142,12 @@ export const investorBySlug = query({
       .first();
     if (!inv) return null;
 
-    const filings = await ctx.db
-      .query("secFilings")
-      .withIndex("by_cik", (q) => q.eq("cik", inv.cik))
-      .collect();
-    filings.sort((a, b) => b.filingDate - a.filingDate);
+    const filings = byNewestPeriod(
+      await ctx.db
+        .query("secFilings")
+        .withIndex("by_cik", (q) => q.eq("cik", inv.cik))
+        .collect(),
+    );
     const theP = period ?? filings[0]?.period ?? null;
     const filing = filings.find((f) => f.period === theP) ?? null;
 
@@ -171,7 +178,10 @@ export const investorBySlug = query({
             filingDate: filing.filingDate,
             reportDate: filing.reportDate,
             totalValue: filing.totalValue,
-            holdingsCount: filing.positionCount,
+            holdingsCount:
+              filing.holdingsCount ??
+              positions.filter((p) => p.changeType !== "sold").length,
+            filedBy: filing.filedBy ?? null,
           }
         : null,
       positions: positions
@@ -184,7 +194,7 @@ export const investorBySlug = query({
           changeType: p.changeType,
           changePct: p.changePct ?? null,
           prevShares: p.prevShares ?? null,
-          isOption: p.isOption ?? false,
+          kind: p.kind ?? (p.isOption ? "option" : "stock"),
         }))
         .sort((a, b) => b.value - a.value),
     };

@@ -50,6 +50,27 @@ export function formatMoney(v: number): string {
   return `$${Math.round(v)}`;
 }
 
+/** Share of a portfolio: small positions read "<0.1%", not "0.0%". */
+export function formatShare(pct: number): string {
+  return pct > 0 && pct < 0.1 ? "<0.1%" : `${pct.toFixed(1)}%`;
+}
+
+/** "2026-Q3" → "Q3 2026" */
+export function periodLabel(p: string | null | undefined): string {
+  if (!p) return "—";
+  const [y, q] = p.split("-");
+  return `${q} ${y}`;
+}
+
+/** When the quarter after `p` shows up: 13Fs are due 45 days after a quarter ends. */
+export function nextFilingNote(p: string): string {
+  const year = Number(p.slice(0, 4));
+  const q = Number(p.slice(-1));
+  const next = q === 4 ? `Q1 ${year + 1}` : `Q${q + 1} ${year}`;
+  const due = [`mid-August ${year}`, `mid-November ${year}`, `mid-February ${year + 1}`, `mid-May ${year + 1}`][q - 1];
+  return `${next} filings are due ${due}.`;
+}
+
 export function formatPct(v: number | null | undefined): string {
   if (v === null || v === undefined) return "—";
   const sign = v > 0 ? "+" : "";

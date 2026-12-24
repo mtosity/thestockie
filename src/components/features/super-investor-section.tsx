@@ -6,16 +6,11 @@ import { Card, CardContent } from "~/components/ui/card";
 import { InvestorMoves } from "./super-investor-moves";
 import { InvestorConsensus } from "./super-investor-consensus";
 import { InvestorRoster } from "./super-investor-roster";
+import { nextFilingNote, periodLabel } from "./super-investor-shared";
 
 type Consensus = RouterOutputs["superInvestor"]["consensus"];
 type Moves = RouterOutputs["superInvestor"]["notableMoves"];
 type Investors = RouterOutputs["superInvestor"]["investors"];
-
-function periodLabel(p: string | null): string {
-  if (!p) return "";
-  const [y, q] = p.split("-");
-  return `${q} ${y}`;
-}
 
 /**
  * Data is fetched on the server and handed down as props so the whole section
@@ -54,7 +49,8 @@ export function SuperInvestorsSection({
         How legendary fund managers moved their books, from quarterly SEC 13F filings.{" "}
         <span className="text-muted-foreground">
           13F covers long US positions only and lags ~45 days, so a sale means trimmed or
-          exited — not short.
+          exited — not short. Options and convertibles are left out of the boards below.
+          {period && ` ${nextFilingNote(period)}`}
         </span>
       </p>
 
@@ -68,7 +64,7 @@ export function SuperInvestorsSection({
         <div className="space-y-4">
           {moves && <InvestorMoves moves={moves} />}
           {consensus && <InvestorConsensus consensus={consensus} />}
-          <InvestorRoster investors={investors} />
+          <InvestorRoster investors={investors} period={period} />
         </div>
       )}
     </section>

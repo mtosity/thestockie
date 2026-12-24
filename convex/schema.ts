@@ -2,7 +2,9 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   consensusRowValidator,
+  moveCountsValidator,
   notableMoveValidator,
+  positionKindValidator,
   rosterEntryValidator,
 } from "./lib/superInvestorCompute";
 
@@ -270,6 +272,9 @@ export default defineSchema({
     active: v.boolean(),
     lastFilingDate: v.optional(v.number()),
     lastPeriod: v.optional(v.string()),
+    // The SEC filings the stored positions were built from; the 13F job skips an
+    // investor while this is unchanged.
+    sourceKey: v.optional(v.string()),
     // Legacy fields
     createdAt: v.optional(v.number()),
     updatedAt: v.optional(v.number()),
@@ -284,7 +289,11 @@ export default defineSchema({
     reportDate: v.number(),
     filingDate: v.number(),
     totalValue: v.number(),
-    positionCount: v.number(),
+    positionCount: v.number(), // stored rows: capped, and includes exited positions
+    // Counted over the whole filing, exits excluded from holdingsCount.
+    holdingsCount: v.optional(v.number()),
+    moves: v.optional(moveCountsValidator),
+    filedBy: v.optional(v.string()), // another filer that reported these holdings
   })
     .index("by_cik", ["cik"])
     .index("by_period", ["period"])
@@ -310,6 +319,7 @@ export default defineSchema({
     changePct: v.optional(v.number()),
     prevShares: v.optional(v.number()),
     isOption: v.optional(v.boolean()),
+    kind: v.optional(positionKindValidator),
     // Legacy fields
     createdAt: v.optional(v.number()),
   })
@@ -321,6 +331,8 @@ export default defineSchema({
     cusip: v.string(),
     ticker: v.optional(v.string()),
     name: v.optional(v.string()),
+    resolver: v.optional(v.number()), // version of the 13F job's lookup rules
+    resolvedAt: v.optional(v.number()),
   })
     .index("by_cusip", ["cusip"]),
 

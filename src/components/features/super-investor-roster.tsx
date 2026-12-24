@@ -4,7 +4,7 @@ import Link from "next/link";
 import { type RouterOutputs } from "~/trpc/react";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
-import { formatMoney } from "./super-investor-shared";
+import { formatMoney, periodLabel } from "./super-investor-shared";
 
 type Investor = RouterOutputs["superInvestor"]["investors"][number];
 
@@ -18,7 +18,7 @@ function initials(name: string): string {
     .toUpperCase();
 }
 
-function InvestorCard({ inv }: { inv: Investor }) {
+function InvestorCard({ inv, period }: { inv: Investor; period: string | null }) {
   const moves = inv.moves ?? { new: 0, added: 0, reduced: 0, sold: 0 };
 
   return (
@@ -49,13 +49,21 @@ function InvestorCard({ inv }: { inv: Investor }) {
         {moves.added > 0 && <span className="text-positive">{moves.added} added</span>}
         {moves.reduced > 0 && <span className="text-warning">{moves.reduced} trimmed</span>}
         {moves.sold > 0 && <span className="text-negative">{moves.sold} exited</span>}
-        {inv.period === null && <span className="text-gray-600">no filing yet</span>}
+        {inv.period !== period && (
+          <span className="text-muted-foreground">{periodLabel(inv.period)}</span>
+        )}
       </div>
     </Link>
   );
 }
 
-export function InvestorRoster({ investors }: { investors: Investor[] }) {
+export function InvestorRoster({
+  investors,
+  period,
+}: {
+  investors: Investor[];
+  period: string | null; // the boards' quarter; cards from another one say so
+}) {
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -63,7 +71,7 @@ export function InvestorRoster({ investors }: { investors: Investor[] }) {
       </CardHeader>
       <CardContent className="grid gap-2 sm:grid-cols-2">
         {investors.map((inv) => (
-          <InvestorCard key={inv._id} inv={inv} />
+          <InvestorCard key={inv._id} inv={inv} period={period} />
         ))}
       </CardContent>
     </Card>

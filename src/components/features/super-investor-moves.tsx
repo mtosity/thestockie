@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Sparkles, DoorOpen } from "lucide-react";
 import { type RouterOutputs } from "~/trpc/react";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
-import { formatMoney } from "./super-investor-shared";
+import { formatMoney, formatShare } from "./super-investor-shared";
 
 type Moves = RouterOutputs["superInvestor"]["notableMoves"];
 type Move = Moves["newBuys"][number];
@@ -40,7 +40,7 @@ function MoveRow({ m, kind }: { m: Move; kind: "buy" | "sell" }) {
         </div>
         {kind === "buy" && m.pctPortfolio > 0 && (
           <div className="text-[11px] text-muted-foreground">
-            {Math.round(m.pctPortfolio)}% of book
+            {formatShare(m.pctPortfolio)} of book
           </div>
         )}
         {kind === "sell" && (

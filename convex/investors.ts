@@ -1,5 +1,6 @@
 import { internalMutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { moveCountsValidator, positionKindValidator } from "./lib/superInvestorCompute";
 
 /**
  * Super investor (13F) tracking — mutations and queries.
@@ -70,7 +71,10 @@ export const cusipLookup = query({
     cusips: v.array(v.string()),
   },
   handler: async (ctx, { cusips }) => {
-    const result: Record<string, { ticker?: string; name?: string }> = {};
+    const result: Record<
+      string,
+      { ticker?: string; name?: string; resolver?: number; resolvedAt?: number }
+    > = {};
     for (const cusip of cusips) {
       const cached = await ctx.db
         .query("cusipCache")
@@ -80,6 +84,8 @@ export const cusipLookup = query({
         result[cusip] = {
           ticker: cached.ticker ?? undefined,
           name: cached.name ?? undefined,
+          resolver: cached.resolver,
+          resolvedAt: cached.resolvedAt,
         };
       }
     }
@@ -94,10 +100,12 @@ export const cusipSave = internalMutation({
         cusip: v.string(),
         ticker: v.optional(v.string()),
         name: v.optional(v.string()),
+        resolver: v.optional(v.number()),
       })
     ),
   },
   handler: async (ctx, { entries }) => {
+    const resolvedAt = Date.now();
     for (const e of entries) {
       const existing = await ctx.db
         .query("cusipCache")
@@ -107,12 +115,16 @@ export const cusipSave = internalMutation({
         await ctx.db.patch(existing._id, {
           ticker: e.ticker,
           name: e.name,
+          resolver: e.resolver,
+          resolvedAt,
         });
       } else {
         await ctx.db.insert("cusipCache", {
           cusip: e.cusip,
           ticker: e.ticker,
           name: e.name,
+          resolver: e.resolver,
+          resolvedAt,
         });
       }
     }
@@ -146,8 +158,13 @@ export const saveFiling = internalMutation({
         changePct: v.optional(v.number()),
         prevShares: v.optional(v.number()),
         isOption: v.boolean(),
+        kind: v.optional(positionKindValidator),
       })
     ),
+    holdingsCount: v.optional(v.number()),
+    moves: v.optional(moveCountsValidator),
+    filedBy: v.optional(v.string()),
+    sourceKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     // Delete old filing for this CIK+period
@@ -177,6 +194,9 @@ export const saveFiling = internalMutation({
       filingDate: args.filingDate,
       totalValue: args.totalValue,
       positionCount: args.positions.length,
+      holdingsCount: args.holdingsCount,
+      moves: args.moves,
+      filedBy: args.filedBy,
     });
 
     // Insert positions
@@ -194,6 +214,7 @@ export const saveFiling = internalMutation({
         changePct: p.changePct,
         prevShares: p.prevShares,
         isOption: p.isOption,
+        kind: p.kind,
       });
     }
 
@@ -206,6 +227,7 @@ export const saveFiling = internalMutation({
       await ctx.db.patch(investor._id, {
         lastFilingDate: args.filingDate,
         lastPeriod: args.period,
+        sourceKey: args.sourceKey,
       });
     }
 
